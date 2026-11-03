@@ -26,8 +26,8 @@ arenaModel.Parent = Workspace
 -- ---------------------------------------------------------------------
 -- Plantilla de Actividad 3D activa (Colores del arcoíris 🎨)
 -- ---------------------------------------------------------------------
-local ACTIVITY_ID = "act_002"
-local TEST_CHILD_ID = "child_TEST_001"
+local ACTIVITY_ID = (script:GetAttribute("ActivityId") or "act_002")
+local TEST_CHILD_ID = (script:GetAttribute("TestChildId") or "child_TEST_001")
 
 local QUESTIONS = {
 	{

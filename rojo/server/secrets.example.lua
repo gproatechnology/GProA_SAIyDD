@@ -2,5 +2,5 @@
 return {
 	apiUrl = "http://localhost:8000",
 	email = "studio-service@saiydd.test",
-	password = "cambia-esta-contraseña",
+	password = "CAMBIAR_PASSWORD_SEGURA",
 }

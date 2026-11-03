@@ -50,6 +50,11 @@ limiter = Limiter(key_func=get_remote_address)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    if not settings.jwt_secret or settings.jwt_secret in {"dev-secret-cambiar-en-produccion", "cambia-este-valor-en-produccion"}:
+        raise RuntimeError("JWT_SECRET must be set to a strong, non-default value")
+    if settings.environment != "development":
+        if any("localhost" in o or "127.0.0.1" in o for o in settings.cors_origins_list):
+            raise RuntimeError("CORS_ORIGINS must not use localhost in production")
     init_db()
     with Session(engine) as session:
         seed_activities(session)
@@ -66,6 +71,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )

@@ -11,6 +11,7 @@ from app.main import app, limiter
 
 @pytest.fixture(scope="module")
 def client():
+    settings.jwt_secret = "test-secret-not-default"
     with TestClient(app) as c:
         yield c
 
