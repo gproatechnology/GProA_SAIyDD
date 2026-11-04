@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime, timedelta, timezone
+import os
 
 import jwt
 import pytest
@@ -27,7 +28,7 @@ def unique_email() -> str:
     return f"tutor-{uuid.uuid4().hex[:10]}@test.local"
 
 
-def register(client, email, password="supersegura123"):
+def register(client, email, password=os.getenv("TEST_PASSWORD", "supersegura123")):
     return client.post(
         "/api/auth/register",
         json={
@@ -38,7 +39,7 @@ def register(client, email, password="supersegura123"):
     )
 
 
-def login(client, email, password="supersegura123"):
+def login(client, email, password=os.getenv("TEST_PASSWORD", "supersegura123")):
     return client.post(
         "/api/auth/login", json={"email": email, "password": password}
     )
