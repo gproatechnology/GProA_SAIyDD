@@ -1,4 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
+import os
 
 
 class Settings(BaseSettings):
@@ -11,7 +12,7 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "sqlite:///./saiydd.db"
     cors_origins: str = "http://localhost:5174,http://localhost:8081"
-    jwt_secret: str = "dev-secret-cambiar-en-produccion"
+    jwt_secret: str = os.getenv("JWT_SECRET", "")
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
 
