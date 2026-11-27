@@ -1,0 +1,66 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: saiydd
+      POSTGRES_USER: saiydd
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-saiydd_dev_password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U saiydd -d saiydd"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://saiydd:${POSTGRES_PASSWORD:-saiydd_dev_password}@postgres:5432/saiydd
+      RATE_LIMIT_STORAGE_URI: redis://redis:6379/0
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  demo:
+    build:
+      context: ./demo
+      args:
+        VITE_SAIYDD_API_URL: ${VITE_SAIYDD_API_URL:-http://localhost:8000}
+        VITE_SAIYDD_PIN: ${VITE_SAIYDD_PIN:-}
+    restart: unless-stopped
+    ports:
+      - "5174:5174"
+    depends_on:
+      - backend
+
+  educator-suite:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    volumes:
+      - ./tools/educator-suite:/usr/share/nginx/html:ro
+    ports:
+      - "8081:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:

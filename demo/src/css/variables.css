@@ -1,0 +1,28 @@
+:root {
+  --font-family: "Fredoka", system-ui, sans-serif;
+
+  --color-bg: #fff9f0;
+  --color-surface: #ffffff;
+  --color-primary: #ffd166;
+  --color-primary-strong: #e6b84d;
+  --color-secondary: #06d6a0;
+  --color-accent: #118ab2;
+  --color-danger: #ef476f;
+  --color-text: #2b2d42;
+  --color-text-muted: #6b7280;
+
+  --radius-sm: 12px;
+  --radius-md: 20px;
+  --radius-lg: 28px;
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.1);
+
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 20px;
+  --space-lg: 28px;
+  --space-xl: 40px;
+
+  --touch-min: 64px;
+}
