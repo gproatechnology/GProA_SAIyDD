@@ -1,0 +1,45 @@
+{
+  "name": "SAIyDD-Dev",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "shared"
+      },
+      "Events": {
+        "$className": "Folder",
+        "SAIyDDStartActivity": {
+          "$className": "RemoteEvent"
+        },
+        "SAIyDDSubmitAnswer": {
+          "$className": "RemoteEvent"
+        },
+        "SAIyDDHealthCheck": {
+          "$className": "RemoteEvent"
+        }
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Server": {
+        "$path": "server"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Client": {
+          "$path": "client"
+        },
+        "ActivityGui": {
+          "$path": "gui/ActivityController.client.lua"
+        },
+        "TestRecordSession": {
+          "$path": "tests/TestRecordSession.client.lua"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,33 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-json
+      - id: check-yaml
+      - id: check-added-large-files
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.3
+    hooks:
+      - id: ruff
+        args: [--fix]
+        files: ^backend/
+
+  - repo: local
+    hooks:
+      - id: demo-eslint
+        name: demo ESLint
+        entry: npm --prefix demo run lint
+        language: system
+        pass_filenames: false
+        files: ^demo/.*\.(js|mjs)$
+
+      - id: demo-prettier
+        name: demo Prettier check
+        entry: npm --prefix demo run format:check
+        language: system
+        pass_filenames: false
+        files: ^demo/
