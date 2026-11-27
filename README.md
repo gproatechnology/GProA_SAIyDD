@@ -244,6 +244,7 @@ Pasos de la prueba:
 | Servicio Roblox (Luau + RemoteEvents) | ✅ Contrato genérico, cliente HTTP, bridge y play test validado |
 | Backend + auth de tutores | ✅ SQLModel, bcrypt + JWT, tests y CI |
 | Pruebas, linting y CI | ✅ Completados (Vitest, Pytest, Ruff, ESLint) |
+| Pruebas unitarias Luau | ✅ `rojo/tests/TestResiliencia.client.lua` (back-off, mutex JWT, validación JSON) |
 | Accesibilidad y seguridad productiva | ✅ 8.1 auditoría, 8.2 accesibilidad, 8.3 moderación/consentimiento, 8.4 COPPA completados |
 | Despliegue vía Rojo a Studio | ✅ Verificado end-to-end |
 | Publicación cloud producción | 📋 8.6 documentado, pendiente de ejecutar |
@@ -288,6 +289,23 @@ Tras 3 intentos fallidos devuelve `queue_timeout`. Cada reintento se registra co
 ```
 
 Esto evita que `data = nil` silencioso provoque errores en el llamador cuando el backend devuelve HTML (p.ej. error 500) en lugar de JSON.
+
+## Pruebas unitarias (Luau)
+
+### `rojo/tests/TestResiliencia.client.lua`
+
+Validan los tres mecanismos de resiliencia sin depender de Rojo ni del backend (ejecutar en Roblox Studio, `StarterPlayer.StarterPlayerScripts`):
+
+| Prueba | Qué valida |
+|--------|------------|
+| `parseApiResponse` JSON válido | Devuelve `ok=true`, `status` y `data` parseados |
+| `parseApiResponse` cuerpo no JSON | Devuelve `data.error.code = "invalid_json"` (HTML 500, texto plano) |
+| `parseApiResponse` sin respuesta | Devuelve `ok=false`, `status=0` |
+| `validateSessionPayload` | Acepta/rechaza payloads con campos vacíos, negativos o no-tabla |
+| `buildSessionPayload` | Construye el payload en `camelCase` con `interactions` |
+| Back-off exponencial | Evento ocupado → `queue_timeout` tras 3 intentos (0.5s → 1s → 2s); evento libre → éxito inmediato |
+
+Para ejecutar: abrir el place en Studio, presionar **Play (F5)** y revisar la pestaña **Output**. El test imprime `PASS`/`FAIL` por cada caso y un resumen final.
 
 ## Roadmap
 
