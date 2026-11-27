@@ -191,9 +191,9 @@ async function loadOverview() {
             throw err;
         });
         if (!child || !progress) return;
-        if (cardTotalSessions) cardTotalSessions.textContent = progress.total_sessions || 0;
-        if (cardAvgScore) cardAvgScore.textContent = (progress.average_score || 0) + " %";
-        if (cardLastSession) cardLastSession.textContent = formatDateTime(progress.last_activity_at);
+        if (cardTotalSessions) cardTotalSessions.textContent = progress.totalSessions || 0;
+        if (cardAvgScore) cardAvgScore.textContent = (progress.averageScore || 0) + " %";
+        if (cardLastSession) cardLastSession.textContent = formatDateTime(progress.lastActivityAt);
 
         if (alumnosBody) {
             alumnosBody.innerHTML = "";
@@ -201,9 +201,9 @@ async function loadOverview() {
             tr.innerHTML = `
                 <td>${child.name}</td>
                 <td>${child.avatar}</td>
-                <td>${progress.total_sessions || 0}</td>
-                <td>${progress.average_score || 0} %</td>
-                <td>${formatDateTime(progress.last_activity_at)}</td>
+                <td>${progress.totalSessions || 0}</td>
+                <td>${progress.averageScore || 0} %</td>
+                <td>${formatDateTime(progress.lastActivityAt)}</td>
                 <td><button class="link-btn" data-action="view-ficha">Ver ficha</button></td>
             `;
             tr.querySelector("[data-action=view-ficha]").addEventListener("click", () => {
@@ -218,11 +218,11 @@ async function loadOverview() {
             dashboardRecentBody.innerHTML = "";
             const tr = document.createElement("tr");
             tr.innerHTML = `
-                <td>${formatDateTime(progress.last_activity_at)}</td>
+                <td>${formatDateTime(progress.lastActivityAt)}</td>
                 <td>${child.name}</td>
                 <td>-</td>
-                <td>${progress.average_score || 0} %</td>
-                <td>${formatSeconds(progress.total_seconds)}</td>
+                <td>${progress.averageScore || 0} %</td>
+                <td>${formatSeconds(progress.totalSeconds)}</td>
                 <td></td>
             `;
             dashboardRecentBody.appendChild(tr);
@@ -239,11 +239,11 @@ function fillFicha(child, progress) {
     if (fichaChildId) fichaChildId.textContent = child.id;
     if (fichaChildName) fichaChildName.textContent = child.name;
     if (fichaChildAvatar) fichaChildAvatar.textContent = child.avatar;
-    if (fichaChildCreated) fichaChildCreated.textContent = formatDateTime(child.created_at);
-    if (fichaTotalSessions) fichaTotalSessions.textContent = progress.total_sessions || 0;
-    if (fichaAvgScore) fichaAvgScore.textContent = (progress.average_score || 0) + " %";
-    if (fichaTotalTime) fichaTotalTime.textContent = formatSeconds(progress.total_seconds);
-    if (fichaLastActivity) fichaLastActivity.textContent = formatDateTime(progress.last_activity_at);
+    if (fichaChildCreated) fichaChildCreated.textContent = formatDateTime(child.createdAt);
+    if (fichaTotalSessions) fichaTotalSessions.textContent = progress.totalSessions || 0;
+    if (fichaAvgScore) fichaAvgScore.textContent = (progress.averageScore || 0) + " %";
+    if (fichaTotalTime) fichaTotalTime.textContent = formatSeconds(progress.totalSeconds);
+    if (fichaLastActivity) fichaLastActivity.textContent = formatDateTime(progress.lastActivityAt);
 }
 
 async function renderEvolution() {
@@ -314,12 +314,12 @@ async function loadHistorial() {
         }
         sessions.forEach((s, idx) => {
             const tr = document.createElement("tr");
-            const actName = activitiesMap[s.activity_id] || s.activity_id;
+            const actName = activitiesMap[s.activityId] || s.activityId;
             tr.innerHTML = `
-                <td>${formatDateTime(s.finished_at)}</td>
+                <td>${formatDateTime(s.finishedAt)}</td>
                 <td>${actName}</td>
                 <td>${s.score} %</td>
-                <td>${s.duration_seconds}</td>
+                <td>${s.durationSeconds}</td>
                 <td>${s.interactions ? s.interactions.length : 0}</td>
                 <td><button class="link-btn" data-action="ver-detalle" data-idx="${idx}">Ver detalle</button></td>
             `;
@@ -373,11 +373,11 @@ async function loadSimulatorStatus() {
 
 function openSessionDetail(session, idx) {
     if (!sessionModalEl) return;
-    const actName = activitiesMap[session.activity_id] || session.activity_id;
-    if (modalDate) modalDate.textContent = formatDateTime(session.finished_at);
+    const actName = activitiesMap[session.activityId] || session.activityId;
+    if (modalDate) modalDate.textContent = formatDateTime(session.finishedAt);
     if (modalActivity) modalActivity.textContent = actName;
     if (modalScore) modalScore.textContent = session.score + " %";
-    if (modalDuration) modalDuration.textContent = session.duration_seconds + " s";
+    if (modalDuration) modalDuration.textContent = session.durationSeconds + " s";
     if (interactionList) {
         interactionList.innerHTML = "";
         const interactions = session.interactions || [];
@@ -392,10 +392,10 @@ function openSessionDetail(session, idx) {
                 item.className = "interaction-item";
                 const statusClass = it.correct ? "interaction-status ok" : "interaction-status bad";
                 const statusText = it.correct ? "✓ Acierto" : "✗ Fallo";
-                const time = it.response_time_ms !== null && it.response_time_ms !== undefined ? it.response_time_ms + " ms" : "-";
+                const time = it.responseTimeMs !== null && it.responseTimeMs !== undefined ? it.responseTimeMs + " ms" : "-";
                 item.innerHTML = `
                     <div class="interaction-index">#${i + 1}</div>
-                    <div>Pregunta ${it.prompt_index + 1} - Opción elegida: ${it.selected_index + 1}</div>
+                    <div>Pregunta ${it.promptIndex + 1} - Opción elegida: ${it.selectedIndex + 1}</div>
                     <div class="${statusClass}">${statusText}</div>
                     <div>${time}</div>
                 `;
