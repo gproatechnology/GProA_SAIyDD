@@ -23,12 +23,17 @@ end
 local Client = {}
 
 local REPLY_TIMEOUT_SECONDS = 15
+local MAX_RETRIES = 3
+local BASE_BACKOFF_SECONDS = 0.5
 
 -- Hilos esperando respuesta, por RemoteEvent.
 local waiters: {[RemoteEvent]: thread?} = {}
 
 -- Conexiones de respuesta ya creadas, por RemoteEvent.
 local connected: {[RemoteEvent]: boolean} = {}
+
+-- Contador de reintentos por RemoteEvent (para back‑off exponencial).
+local retryCount: {[RemoteEvent]: number} = {}
 
 local function ensureConnected(event: RemoteEvent)
 	if connected[event] then
@@ -46,19 +51,30 @@ local function ensureConnected(event: RemoteEvent)
 end
 
 -- Dispara el RemoteEvent y bloquea hasta la respuesta del servidor.
+-- Implementa back‑off exponencial cuando el RemoteEvent está saturado.
 local function callServer(name: string, payload: any?): Shared.RemoteReply
 	local event = eventsFolder:WaitForChild(name, 5)
 	if event == nil or not event:IsA("RemoteEvent") then
 		return Shared.newError("RemoteEvent no encontrado: " .. name, "missing_event")
 	end
-	-- Si ya hay una petición en curso para este RemoteEvent, esperamos a que termine
+	-- Si ya hay una petición en curso para este RemoteEvent, aplicamos back‑off exponencial.
+	local attempts = 0
 	local waitStart = os.clock()
 	while waiters[event] ~= nil do
-		if os.clock() - waitStart > REPLY_TIMEOUT_SECONDS then
+		attempts += 1
+		if attempts > MAX_RETRIES then
+			retryCount[event] = 0
 			return Shared.newError("Tiempo de espera en cola agotado para: " .. name, "queue_timeout")
 		end
-		task.wait(0.1)
+		local backoff = BASE_BACKOFF_SECONDS * (2 ^ (attempts - 1))
+		warn(string.format("[SaIyDD] %s saturado, reintento %d/%d en %.2fs", name, attempts, MAX_RETRIES, backoff))
+		task.wait(backoff)
+		if os.clock() - waitStart > REPLY_TIMEOUT_SECONDS then
+			retryCount[event] = 0
+			return Shared.newError("Tiempo de espera en cola agotado para: " .. name, "queue_timeout")
+		end
 	end
+	retryCount[event] = 0
 	if not coroutine.isyieldable() then
 		error("[SaIyDD] " .. name .. " debe llamarse desde una corrutina (ej: task.spawn).", 2)
 	end

@@ -261,6 +261,34 @@ La sincronización Rojo, el backend y la integración Studio ↔ backend están 
 - La integración Roblox usa una cuenta de servicio de tutor: las credenciales viven en `rojo/server/secrets.lua` (ignorado por git) y el JWT solo existe en ServerScriptService, nunca en el cliente.
 - Antes de una publicación real se deben completar validaciones de seguridad, accesibilidad, moderación, consentimiento y privacidad infantil.
 
+## Seguridad y resiliencia (Luau)
+
+### Back-off exponencial en el cliente (`rojo/client/main.lua`)
+
+Cuando un `RemoteEvent` ya tiene una petición en curso (cola ocupada), `Client.callServer` aplica back-off exponencial antes de reintentar:
+
+| Intento | Espera |
+|---------|--------|
+| 1 | 0.5 s |
+| 2 | 1 s |
+| 3 | 2 s |
+
+Tras 3 intentos fallidos devuelve `queue_timeout`. Cada reintento se registra con `warn` en la Output de Studio para diagnóstico. Esto evita que peticiones concurrentes saturen el canal de respuesta y bloqueen indefinidamente.
+
+### Mutex de login en el servidor (`rojo/server/main.server.lua`)
+
+`ensureToken` usa un mutex de corrutina (`LOGIN_IN_PROGRESS` / `LOGIN_THREAD`) para garantizar que solo una corrutina ejecute `login()` a la vez. Las demás esperan con `coroutine.yield(LOGIN_THREAD)` y reutilizan el token resultante. Esto evita múltiples logins simultáneos ante expiración de token y reduce llamadas innecesarias al backend `/api/auth/login`.
+
+### Validación de respuestas JSON (`rojo/shared/init.lua`)
+
+`parseApiResponse` ya devuelve un error estructurado cuando el cuerpo HTTP no es JSON válido:
+
+```lua
+{ error = { code = "invalid_json", message = "Respuesta no JSON del servidor" } }
+```
+
+Esto evita que `data = nil` silencioso provoque errores en el llamador cuando el backend devuelve HTML (p.ej. error 500) en lugar de JSON.
+
 ## Roadmap
 
 1. ✅ Consolidar en este repositorio la demo, documentación y configuración compartida.

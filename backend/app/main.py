@@ -1,5 +1,8 @@
 from contextlib import asynccontextmanager
 
+from urllib.request import urlopen
+from urllib.error import URLError
+
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import Limiter
@@ -227,3 +230,13 @@ def login_endpoint(
         access_token=token,
         expires_in=settings.access_token_expire_minutes * 60,
     )
+
+
+@app.get("/api/rojo/status", tags=["sistema"])
+def rojo_status():
+    try:
+        with urlopen("http://localhost:34872/show-instances", timeout=5) as resp:
+            text = resp.read().decode("utf-8")
+            return {"ok": True, "raw": text[:5000]}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}

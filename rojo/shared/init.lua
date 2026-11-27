@@ -86,6 +86,7 @@ end
 -- Interpreta la respuesta de HttpService:RequestAsync.
 -- "ok" indica que hubo respuesta HTTP (sin error de red a nivel socket);
 -- hay que verificar "status" con isSuccessStatus para los códigos 2xx.
+-- Si el cuerpo no es JSON válido, se devuelve un error estructurado en lugar de data = nil.
 function Shared.parseApiResponse(response: any): ApiResult
 	local hasResponse = response ~= nil and type(response.StatusCode) == "number"
 	local status = if hasResponse then response.StatusCode else 0
@@ -97,6 +98,8 @@ function Shared.parseApiResponse(response: any): ApiResult
 		end)
 		if success then
 			data = decoded
+		else
+			data = { error = { code = "invalid_json", message = "Respuesta no JSON del servidor" } }
 		end
 	end
 

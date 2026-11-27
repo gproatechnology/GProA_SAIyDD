@@ -25,6 +25,11 @@ BASE_URL = BASE_URL:gsub("^http://localhost:", "http://127.0.0.1:")
 -- JWT de la cuenta de servicio, cacheado tras el primer login.
 local TOKEN: string? = nil
 
+-- Mutex (flag de corrutina) para que solo una corrutina haga login a la vez;
+-- las demás esperan y reusan el token resultante.
+local LOGIN_IN_PROGRESS = false
+local LOGIN_THREAD: thread? = nil
+
 -- Petición HTTP al backend. Devuelve { ok, status, data }.
 -- "ok" indica que hubo respuesta HTTP (sin error de red);
 -- los códigos 2xx/4xx/5xx se revisan aparte.
@@ -82,12 +87,31 @@ local function login(): string?
 end
 
 -- Devuelve un JWT válido, haciendo login si es necesario.
+-- Usa un mutex de corrutina para evitar múltiples logins simultáneos.
 local function ensureToken(): string?
 	if TOKEN ~= nil then
 		return TOKEN
 	end
-	TOKEN = login()
-	return TOKEN
+
+	-- Si otra corrutina ya está haciendo login, esperamos su resultado.
+	if LOGIN_IN_PROGRESS and LOGIN_THREAD ~= nil and LOGIN_THREAD ~= coroutine.running() then
+		local result = coroutine.yield(LOGIN_THREAD)
+		if type(result) == "string" then
+			TOKEN = result
+		end
+		return TOKEN
+	end
+
+	-- Somos la corrutina encargada del login.
+	LOGIN_IN_PROGRESS = true
+	LOGIN_THREAD = coroutine.running()
+
+	local token = login()
+
+	TOKEN = token
+	LOGIN_IN_PROGRESS = false
+	LOGIN_THREAD = nil
+	return token
 end
 
 -- POST /api/sessions con reintento ante 401 (token expirado).

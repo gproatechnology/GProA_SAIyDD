@@ -1,4 +1,4 @@
-import { getToken, setToken, login, logout, getChild, getProgress, getSessions, getActivities, getHealth, getRojoTree } from "./api.js";
+import { getToken, setToken, login, logout, getChild, getProgress, getSessions, getActivities, getHealth, getRojoStatus } from "./api.js";
 import { formatDateTime, formatSeconds } from "./utils.js";
 
 const loginView = document.getElementById("loginView");
@@ -351,7 +351,7 @@ async function loadSimulatorStatus() {
         }
     }
     try {
-        const rojo = await getRojoTree();
+        const rojo = await getRojoStatus();
         if (!rojo.ok) {
             if (estadoRojo) estadoRojo.textContent = "No disponible";
             return;

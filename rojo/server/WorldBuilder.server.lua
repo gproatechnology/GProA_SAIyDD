@@ -150,7 +150,7 @@ boardLight.Parent = boardBacking
 
 local boardGui = Instance.new("SurfaceGui")
 boardGui.Name = "BoardGui"
-boardGui.Face = Enum.NormalId.Front
+boardGui.Face = Enum.NormalId.Back
 boardGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 boardGui.PixelsPerStud = 30
 boardGui.Parent = boardBacking

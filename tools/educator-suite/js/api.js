@@ -44,7 +44,7 @@ async function login(email, password) {
         throw new Error(data.detail || "Credenciales inválidas");
     }
     const data = await res.json();
-    setToken(data.access_token);
+    setToken(data.accessToken || data.access_token);
     return data;
 }
 
@@ -86,15 +86,14 @@ async function getHealth() {
     }
 }
 
-async function getRojoTree() {
+async function getRojoStatus() {
     try {
-        const res = await fetch(ROJO_BASE + "/show-instances");
+        const res = await apiFetch("/api/rojo/status");
         if (!res.ok) throw new Error("Rojo no disponible");
-        const text = await res.text();
-        return { ok: true, raw: text };
+        return res.json();
     } catch (err) {
         return { ok: false, raw: "" };
     }
 }
 
-export { API_BASE, ROJO_BASE, getToken, setToken, getAuthHeaders, apiFetch, login, logout, getChild, getProgress, getActivities, getSessions, getHealth, getRojoTree };
+export { API_BASE, ROJO_BASE, getToken, setToken, getAuthHeaders, apiFetch, login, logout, getChild, getProgress, getActivities, getSessions, getHealth, getRojoStatus };
