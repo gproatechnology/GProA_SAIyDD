@@ -511,20 +511,30 @@ local function finishActivity()
 	completionFrame.Visible = true
 	local duration = math.max(1, math.floor(os.clock() - activityStartTime))
 	local act = ACTIVITIES[currentActivityIndex]
-	compScore.Text = string.format("Puntaje Obtenido: %d / 100  •  Tiempo: %ds", score, duration)
+	local finalScore = math.min(100, math.floor(score + 0.5))
+	compScore.Text = string.format("Puntaje Obtenido: %d / 100  •  Tiempo: %ds", finalScore, duration)
 	syncStatus.Text = "📡 Guardando sesión en el backend SaIyDD (FastAPI)..."
 	playTone(1.4, 0.4)
 
 	task.spawn(function()
-		print(string.format("[SaIyDD][UI] Registrando sesión real: niño=%s, act=%s, pts=%d", TEST_CHILD_ID, act.id, score))
-		local reply = Client.recordSession(
-			TEST_CHILD_ID,
-			act.id,
-			score,
-			duration,
-			interactions
-		)
+		print(string.format("[SaIyDD][UI] Registrando sesión real: niño=%s, act=%s, pts=%d", TEST_CHILD_ID, act.id, finalScore))
+		local okCall, replyOrErr = pcall(function()
+			return Client.recordSession(
+				TEST_CHILD_ID,
+				act.id,
+				finalScore,
+				duration,
+				interactions
+			)
+		end)
 
+		if not okCall then
+			syncStatus.Text = string.format("⚠️ Error al enviar sesión: %s", tostring(replyOrErr))
+			syncStatus.TextColor3 = Color3.fromRGB(255, 130, 130)
+			return
+		end
+
+		local reply = replyOrErr
 		if reply and reply.ok then
 			local sessId = (reply.data and reply.data.id) or "ok"
 			syncStatus.Text = string.format("✅ ¡Guardado con éxito en base de datos!\nID de Sesión: %s", tostring(sessId))
@@ -604,7 +614,7 @@ renderQuestion = function()
 			})
 
 			if opt.isCorrect then
-				score += math.floor(100 / #act.questions)
+				score += (100 / #act.questions)
 				feedbackBanner.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
 				feedbackText.Text = "¡Excelente! ¡Respuesta correcta! 🎉"
 				mascotText.Text = "¡Muy bien! ¡Qué inteligente eres! ⭐"
@@ -631,6 +641,12 @@ end
 -- Construcción de Pestañas de Selección de Actividad
 -- ---------------------------------------------------------------------
 local function setupTabs()
+	for _, child in ipairs(tabsFrame:GetChildren()) do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+
 	for i, act in ipairs(ACTIVITIES) do
 		local tabBtn = Instance.new("TextButton")
 		tabBtn.Name = "Tab_" .. i

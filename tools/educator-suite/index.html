@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' http://127.0.0.1:8000 http://localhost:34872;">
     <title>SaIyDD | Suite Educativa</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -42,17 +43,17 @@
             </div>
             <div class="header-right">
                 <div id="tutorInfo" class="tutor-info"></div>
-                <button id="logoutBtn" class="btn btn-ghost">Cerrar sesión</button>
+                <button type="button" id="logoutBtn" class="btn btn-ghost">Cerrar sesión</button>
             </div>
         </header>
 
         <div class="app-body">
-            <nav class="sidebar">
-                <button class="nav-btn active" data-tab="dashboard">Panel General</button>
-                <button class="nav-btn" data-tab="alumnos">Alumnos</button>
-                <button class="nav-btn" data-tab="ficha">Ficha del alumno</button>
-                <button class="nav-btn" data-tab="historial">Historial</button>
-                <button class="nav-btn" data-tab="estado">Estado del simulador</button>
+            <nav class="sidebar" role="tablist">
+                <button type="button" class="nav-btn active" role="tab" data-tab="dashboard">Panel General</button>
+                <button type="button" class="nav-btn" role="tab" data-tab="alumnos">Alumnos</button>
+                <button type="button" class="nav-btn" role="tab" data-tab="ficha">Ficha del alumno</button>
+                <button type="button" class="nav-btn" role="tab" data-tab="historial">Historial</button>
+                <button type="button" class="nav-btn" role="tab" data-tab="estado">Estado del simulador</button>
             </nav>
 
             <main class="content">
@@ -225,10 +226,10 @@
                             <h3>Acciones rápidas</h3>
                         </div>
                         <div style="padding: 0 24px 20px; display: flex; gap: 12px; flex-wrap: wrap;">
-                            <a class="btn btn-ghost" href="http://127.0.0.1:8000/docs" target="_blank">API Docs</a>
-                            <a class="btn btn-ghost" href="http://localhost:34872" target="_blank">Rojo Dashboard</a>
-                            <a class="btn btn-ghost" href="../../README.md" target="_blank">README</a>
-                            <a class="btn btn-ghost" href="../../docs/manual-usuario.html" target="_blank">Manual de usuario</a>
+                            <a class="btn btn-ghost" href="http://127.0.0.1:8000/docs" target="_blank" rel="noopener noreferrer">API Docs</a>
+                            <a class="btn btn-ghost" href="http://localhost:34872" target="_blank" rel="noopener noreferrer">Rojo Dashboard</a>
+                            <a class="btn btn-ghost" href="../../README.md" target="_blank" rel="noopener noreferrer">README</a>
+                            <a class="btn btn-ghost" href="../../docs/manual-usuario.html" target="_blank" rel="noopener noreferrer">Manual de usuario</a>
                         </div>
                     </div>
                 </section>
@@ -237,11 +238,11 @@
     </section>
 
     <!-- SESSION DETAIL MODAL -->
-    <div id="sessionModal" class="modal">
+    <div id="sessionModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="sessionModalTitle">
         <div class="modal-content">
             <div class="modal-header">
-                <h3>Detalle de sesión</h3>
-                <button id="modalClose" class="modal-close">×</button>
+                <h3 id="sessionModalTitle">Detalle de sesión</h3>
+                <button type="button" id="modalClose" class="modal-close" aria-label="Cerrar modal">×</button>
             </div>
             <div class="modal-body">
                 <div class="modal-summary">
