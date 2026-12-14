@@ -11,6 +11,7 @@ print("==============================================================")
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui", 10)
@@ -57,6 +58,22 @@ end
 
 local Client = require(mainModule :: ModuleScript)
 print("[SaIyDD][UI] Bridge Client.main conectado exitosamente.")
+
+-- ---------------------------------------------------------------------
+-- Mapeo Portal → Actividad (Fase 2)
+-- ---------------------------------------------------------------------
+local PORTAL_TO_ACTIVITY = {
+	act_colores = 1,    -- Salón Azul — Colores y Formas (act_002)
+	act_numeros = 3,    -- Salón Verde — Números y Conteo (act_004)
+	act_lenguaje = 2,   -- Salón Naranja — Lenguaje y Emociones (act_001)
+	act_memoria = 4,    -- Salón Morado — Memoria y Secuencias (act_003)
+}
+
+-- RemoteEvent: el servidor dispara esto cuando el jugador pisa un portal 3D
+local portalEnteredEvent = ReplicatedStorage:WaitForChild("Events"):WaitForChild("SAIyDDPortalEntered")
+
+-- RemoteEvent: el cliente dispara esto cuando completa una actividad desde un portal
+local activityCompletedEvent = ReplicatedStorage:WaitForChild("Events"):WaitForChild("SAIyDDActivityCompleted")
 
 -- ---------------------------------------------------------------------
 -- Catálogo de Actividades Pedagógicas
@@ -153,6 +170,33 @@ local ACTIVITIES = {
 			},
 		},
 	},
+	{
+		id = "act_003",
+		title = "Memoria y Secuencias 🧠",
+		category = "Cognitiva / Memoria",
+		questions = {
+			{
+				prompt = "¿Qué viene después de 🔴 🟢 🔵? 🔴",
+				mascotHint = "¡Repite los colores en orden!",
+				options = {
+					{ text = "🔴 🟢 🔵 🔴", color = Color3.fromRGB(46, 204, 113), isCorrect = true },
+					{ text = "🔴 🟢 🔵 🟢", color = Color3.fromRGB(235, 75, 75), isCorrect = false },
+					{ text = "🔴 🟢 🔵 🔵", color = Color3.fromRGB(52, 152, 219), isCorrect = false },
+					{ text = "🔴 🟢 🔵 🟡", color = Color3.fromRGB(241, 196, 15), isCorrect = false },
+				},
+			},
+			{
+				prompt = "¿Qué animal falta? 🐮 🐷 🐑 __ 🐔",
+				mascotHint = "¡Es el que dice ¡Muuu!",
+				options = {
+					{ text = "🐮", color = Color3.fromRGB(46, 204, 113), isCorrect = true },
+					{ text = "🐶", color = Color3.fromRGB(235, 75, 75), isCorrect = false },
+					{ text = "🐱", color = Color3.fromRGB(52, 152, 219), isCorrect = false },
+					{ text = "🐰", color = Color3.fromRGB(241, 196, 15), isCorrect = false },
+				},
+			},
+		},
+	},
 }
 
 -- ---------------------------------------------------------------------
@@ -165,7 +209,18 @@ local questionStartTime = os.clock()
 local score = 0
 local interactions = {}
 local isAnsweringLocked = false
-local TEST_CHILD_ID = "child_TEST_001"
+local selectedChildId: string? = nil
+
+-- ---------------------------------------------------------------------
+-- Lista de alumnos disponibles (modo consultorio)
+-- Se puede extender a una llamada al backend en fases futuras
+-- ---------------------------------------------------------------------
+local CHILDREN = {
+	{ childId = "child_TEST_001", name = "Nico (Prueba)", avatar = "👦" },
+	{ childId = "child_002", name = "Sofía", avatar = "👧" },
+	{ childId = "child_003", name = "Mateo", avatar = "👦" },
+	{ childId = "child_004", name = "Lucía", avatar = "👧" },
+}
 
 -- ---------------------------------------------------------------------
 -- Sonidos amigables y accesibles (recursos locales de Roblox)
@@ -208,6 +263,7 @@ mainFrame.BackgroundColor3 = Color3.fromRGB(28, 32, 44)
 mainFrame.BackgroundTransparency = 0.05
 mainFrame.BorderSizePixel = 0
 mainFrame.Parent = screenGui
+mainFrame.Visible = false -- Modo exploración: el niño camina por el patio primero
 
 local corner = Instance.new("UICorner")
 corner.CornerRadius = UDim.new(0, 20)
@@ -275,6 +331,29 @@ minimizeBtn.Parent = header
 local minCorner = Instance.new("UICorner")
 minCorner.CornerRadius = UDim.new(0, 8)
 minCorner.Parent = minimizeBtn
+
+-- Botón para volver al patio desde la actividad
+local backToPatioBtn = Instance.new("TextButton")
+backToPatioBtn.Name = "BackToPatioBtn"
+backToPatioBtn.Size = UDim2.new(0, 30, 0, 30)
+backToPatioBtn.Position = UDim2.new(1, -45, 0.5, 0)
+backToPatioBtn.AnchorPoint = Vector2.new(1, 0.5)
+backToPatioBtn.BackgroundColor3 = Color3.fromRGB(55, 65, 88)
+backToPatioBtn.TextColor3 = Color3.fromRGB(240, 245, 255)
+backToPatioBtn.Font = Enum.Font.GothamBold
+backToPatioBtn.TextSize = 16
+backToPatioBtn.Text = "↩"
+backToPatioBtn.Parent = header
+
+local backCorner = Instance.new("UICorner")
+backCorner.CornerRadius = UDim.new(0, 8)
+backCorner.Parent = backToPatioBtn
+
+local closeActivity: () -> ()
+
+backToPatioBtn.MouseButton1Click:Connect(function()
+	closeActivity()
+end)
 
 -- Botón flotante para restaurar la tarjeta cuando esté minimizada
 local restoreBtn = Instance.new("TextButton")
@@ -498,16 +577,228 @@ playAgainBtn.TextSize = 14
 playAgainBtn.Text = "🔄 Jugar Otra Vez"
 playAgainBtn.Parent = completionFrame
 
+local backToPatioCompletionBtn = Instance.new("TextButton")
+backToPatioCompletionBtn.Size = UDim2.new(0.4, 0, 0, 44)
+backToPatioCompletionBtn.Position = UDim2.new(0.72, 0, 1, -70)
+backToPatioCompletionBtn.BackgroundColor3 = Color3.fromRGB(55, 65, 88)
+backToPatioCompletionBtn.TextColor3 = Color3.fromRGB(240, 245, 255)
+backToPatioCompletionBtn.Font = Enum.Font.GothamBold
+backToPatioCompletionBtn.TextSize = 14
+backToPatioCompletionBtn.Text = "↩ Volver al Patio"
+backToPatioCompletionBtn.Parent = completionFrame
+
+local backPatioCompletionCorner = Instance.new("UICorner")
+backPatioCompletionCorner.CornerRadius = UDim.new(0, 12)
+backPatioCompletionCorner.Parent = backToPatioCompletionBtn
+
+backToPatioCompletionBtn.MouseButton1Click:Connect(function()
+	closeActivity()
+end)
+
 local playAgainCorner = Instance.new("UICorner")
 playAgainCorner.CornerRadius = UDim.new(0, 12)
 playAgainCorner.Parent = playAgainBtn
+
+-- ---------------------------------------------------------------------
+-- Selector de Alumno (Fase 4 — Modo Consultorio)
+-- ---------------------------------------------------------------------
+local childSelectorFrame = Instance.new("Frame")
+childSelectorFrame.Name = "ChildSelectorFrame"
+childSelectorFrame.Size = UDim2.new(1, 0, 1, 0)
+childSelectorFrame.BackgroundColor3 = Color3.fromRGB(24, 28, 40)
+childSelectorFrame.BackgroundTransparency = 0.05
+childSelectorFrame.Visible = true
+childSelectorFrame.Parent = screenGui
+
+local selectorCorner = Instance.new("UICorner")
+selectorCorner.CornerRadius = UDim.new(0, 20)
+selectorCorner.Parent = childSelectorFrame
+
+local selectorTitle = Instance.new("TextLabel")
+selectorTitle.Name = "SelectorTitle"
+selectorTitle.Size = UDim2.new(1, 0, 0, 60)
+selectorTitle.Position = UDim2.new(0, 0, 0, 40)
+selectorTitle.BackgroundTransparency = 1
+selectorTitle.Text = "👦 Seleccionar Alumno"
+selectorTitle.TextColor3 = Color3.fromRGB(255, 230, 100)
+selectorTitle.Font = Enum.Font.GothamBold
+selectorTitle.TextSize = 24
+selectorTitle.Parent = childSelectorFrame
+
+local selectorSubtitle = Instance.new("TextLabel")
+selectorSubtitle.Name = "SelectorSubtitle"
+selectorSubtitle.Size = UDim2.new(1, 0, 0, 30)
+selectorSubtitle.Position = UDim2.new(0, 0, 0, 95)
+selectorSubtitle.BackgroundTransparency = 1
+selectorSubtitle.Text = "La doctora elige qué niño va a ser evaluado"
+selectorSubtitle.TextColor3 = Color3.fromRGB(160, 210, 255)
+selectorSubtitle.Font = Enum.Font.GothamMedium
+selectorSubtitle.TextSize = 14
+selectorSubtitle.TextXAlignment = Enum.TextXAlignment.Center
+selectorSubtitle.Parent = childSelectorFrame
+
+local selectorGrid = Instance.new("Frame")
+selectorGrid.Name = "SelectorGrid"
+selectorGrid.Size = UDim2.new(0.9, 0, 0, 220)
+selectorGrid.Position = UDim2.new(0.5, 0, 0.5, -20)
+selectorGrid.AnchorPoint = Vector2.new(0.5, 0.5)
+selectorGrid.BackgroundTransparency = 1
+selectorGrid.Parent = childSelectorFrame
+
+local selectorLayout = Instance.new("UIGridLayout")
+selectorLayout.CellSize = UDim2.new(0.45, 0, 0.45, 0)
+selectorLayout.CellPadding = UDim2.new(0.05, 0, 0.1, 0)
+selectorLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+selectorLayout.Parent = selectorGrid
+
+local childCards: {[string]: TextButton} = {}
+
+local function refreshChildBadge()
+	if selectedChildId then
+		for _, c in ipairs(CHILDREN) do
+			if c.childId == selectedChildId then
+				childBadge.Text = string.format("%s %s", c.avatar, c.name)
+				break
+			end
+		end
+	else
+		childBadge.Text = "👤 Sin seleccionar"
+	end
+end
+
+local function selectChild(childId: string)
+	selectedChildId = childId
+	refreshChildBadge()
+	childSelectorFrame.Visible = false
+	mainFrame.Visible = true
+	print(string.format("[SaIyDD][UI] Niño seleccionado: %s (%s)", selectedChildId, childId))
+end
+
+for _, c in ipairs(CHILDREN) do
+	local card = Instance.new("TextButton")
+	card.Name = "ChildCard_" .. c.childId
+	card.BackgroundColor3 = Color3.fromRGB(42, 50, 70)
+	card.Text = ""
+	card.AutoButtonColor = false
+	card.Parent = selectorGrid
+
+	local cardCorner = Instance.new("UICorner")
+	cardCorner.CornerRadius = UDim.new(0, 16)
+	cardCorner.Parent = card
+
+	local cardStroke = Instance.new("UIStroke")
+	cardStroke.Color = Color3.fromRGB(65, 80, 110)
+	cardStroke.Thickness = 2
+	cardStroke.Parent = card
+
+	local avatarLabel = Instance.new("TextLabel")
+	avatarLabel.Name = "AvatarLabel"
+	avatarLabel.Size = UDim2.new(0, 60, 0, 60)
+	avatarLabel.Position = UDim2.new(0.5, -30, 0, 15)
+	avatarLabel.BackgroundTransparency = 1
+	avatarLabel.Text = c.avatar
+	avatarLabel.TextSize = 40
+	avatarLabel.Font = Enum.Font.GothamBold
+	avatarLabel.Parent = card
+
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Name = "NameLabel"
+	nameLabel.Size = UDim2.new(1, -20, 0, 30)
+	nameLabel.Position = UDim2.new(0, 10, 0, 80)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Text = c.name
+	nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.TextSize = 16
+	nameLabel.TextWrapped = true
+	nameLabel.Parent = card
+
+	local idLabel = Instance.new("TextLabel")
+	idLabel.Name = "IdLabel"
+	idLabel.Size = UDim2.new(1, -20, 0, 20)
+	idLabel.Position = UDim2.new(0, 10, 1, -25)
+	idLabel.BackgroundTransparency = 1
+	idLabel.Text = c.childId
+	idLabel.TextColor3 = Color3.fromRGB(160, 210, 255)
+	idLabel.Font = Enum.Font.Gotham
+	idLabel.TextSize = 12
+	idLabel.Parent = card
+
+	card.MouseButton1Click:Connect(function()
+		selectChild(c.childId)
+	end)
+
+	childCards[c.childId] = card
+end
+
+local changeChildBtn = Instance.new("TextButton")
+changeChildBtn.Name = "ChangeChildBtn"
+changeChildBtn.Size = UDim2.new(0, 200, 0, 40)
+changeChildBtn.Position = UDim2.new(0.5, -100, 1, -70)
+changeChildBtn.AnchorPoint = Vector2.new(0.5, 0)
+changeChildBtn.BackgroundColor3 = Color3.fromRGB(55, 65, 88)
+changeChildBtn.TextColor3 = Color3.fromRGB(240, 245, 255)
+changeChildBtn.Font = Enum.Font.GothamBold
+changeChildBtn.TextSize = 14
+changeChildBtn.Text = "🔄 Cambiar de Alumno"
+changeChildBtn.Visible = false
+changeChildBtn.Parent = header
+
+local changeChildCorner = Instance.new("UICorner")
+changeChildCorner.CornerRadius = UDim.new(0, 10)
+changeChildCorner.Parent = changeChildBtn
+
+changeChildBtn.MouseButton1Click:Connect(function()
+	showChildSelector()
+end)
+
+function showChildSelector()
+	childSelectorFrame.Visible = true
+	mainFrame.Visible = false
+	changeChildBtn.Visible = true
+end
 
 -- ---------------------------------------------------------------------
 -- Lógica del Juego y Envío de Sesión
 -- ---------------------------------------------------------------------
 local renderQuestion: () -> ()
 
+-- Cierra la UI y vuelve al patio (modo exploración)
+closeActivity = function()
+	mainFrame.Visible = false
+	completionFrame.Visible = false
+end
+
+-- Forward declaration para usarla en openActivity
+local setupTabs: () -> ()
+
+-- Abre la actividad correspondiente al portal tocado
+local function openActivity(activityId: string)
+	local actIdx = PORTAL_TO_ACTIVITY[activityId]
+	if not actIdx then
+		warn(string.format("[SaIyDD][UI] No hay actividad mapeada para portal: %s", activityId))
+		return
+	end
+
+	currentActivityIndex = actIdx
+	currentQuestionIndex = 1
+	score = 0
+	interactions = {}
+	activityStartTime = os.clock()
+
+	setupTabs()
+	renderQuestion()
+	childSelectorFrame.Visible = false
+	mainFrame.Visible = true
+	completionFrame.Visible = false
+end
+
 local function finishActivity()
+	if not selectedChildId then
+		warn("[SaIyDD][UI] No hay niño seleccionado. Abriendo selector antes de guardar.")
+		showChildSelector()
+		return
+	end
 	completionFrame.Visible = true
 	local duration = math.max(1, math.floor(os.clock() - activityStartTime))
 	local act = ACTIVITIES[currentActivityIndex]
@@ -517,10 +808,10 @@ local function finishActivity()
 	playTone(1.4, 0.4)
 
 	task.spawn(function()
-		print(string.format("[SaIyDD][UI] Registrando sesión real: niño=%s, act=%s, pts=%d", TEST_CHILD_ID, act.id, finalScore))
+		print(string.format("[SaIyDD][UI] Registrando sesión real: niño=%s, act=%s, pts=%d", selectedChildId or "sin seleccionar", act.id, finalScore))
 		local okCall, replyOrErr = pcall(function()
 			return Client.recordSession(
-				TEST_CHILD_ID,
+				selectedChildId,
 				act.id,
 				finalScore,
 				duration,
@@ -539,6 +830,9 @@ local function finishActivity()
 			local sessId = (reply.data and reply.data.id) or "ok"
 			syncStatus.Text = string.format("✅ ¡Guardado con éxito en base de datos!\nID de Sesión: %s", tostring(sessId))
 			syncStatus.TextColor3 = Color3.fromRGB(100, 255, 150)
+
+			-- Fase 3: notificar al servidor para encender la estrella del portal
+			activityCompletedEvent:FireServer(act.id, finalScore)
 		else
 			local errMsg = (reply and reply.error and reply.error.message) or "Error desconocido"
 			syncStatus.Text = string.format("⚠️ No se pudo guardar: %s", errMsg)
@@ -640,7 +934,7 @@ end
 -- ---------------------------------------------------------------------
 -- Construcción de Pestañas de Selección de Actividad
 -- ---------------------------------------------------------------------
-local function setupTabs()
+setupTabs = function()
 	for _, child in ipairs(tabsFrame:GetChildren()) do
 		if child:IsA("GuiObject") then
 			child:Destroy()
@@ -687,5 +981,12 @@ end)
 -- Iniciar primera actividad
 setupTabs()
 renderQuestion()
+refreshChildBadge()
+
+-- Escuchar portal tocado en el mundo 3D (Fase 2)
+portalEnteredEvent.OnClientEvent:Connect(function(activityId: string)
+	openActivity(activityId)
+end)
 
 print("[SaIyDD][UI] Interfaz interactiva de actividades cargada en pantalla.")
+print("[SaIyDD][UI] Fase 4: selector de alumno activo. Seleccione un niño para empezar.")

@@ -1,120 +1,140 @@
 --!strict
--- Generador Procedural del Mundo 3D de Actividades para SaIyDD (Roblox Studio)
+-- Generador del Mundo 3D "La Escuelita" para SaIyDD (Fase 1)
 -- Ubicación: ServerScriptService.Server.WorldBuilder (sincronizado por Rojo)
--- Construye una arena 3D interactiva en Workspace donde el avatar del niño camina,
--- explora y pisa plataformas de colores/respuestas para resolver desafíos pedagógicos.
+-- Construye el Patio Central con 4 portales temáticos hacia los salones de evaluación.
+-- Mantiene compatibilidad con RecordSessionInternal (conexión Portal → UI en Fase 2).
 
 local Workspace = game:GetService("Workspace")
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
-local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 print("==============================================================")
-print("[SaIyDD][3D] Iniciando Generador de Arena 3D en Workspace...")
+print("[SaIyDD][3D] Iniciando Generador de 'La Escuelita' en Workspace...")
 print("==============================================================")
 
--- Limpiar arena anterior si existe (hot-reload seguro con Rojo)
-local existingArena = Workspace:FindFirstChild("SaIyDD_Arena")
-if existingArena then
-	existingArena:Destroy()
+-- Limpiar construcciones previas (hot-reload seguro con Rojo)
+for _, name in ipairs({"SaIyDD_Arena", "SaIyDD_Escuelita"}) do
+	local existing = Workspace:FindFirstChild(name)
+	if existing then
+		existing:Destroy()
+	end
 end
 
-local arenaModel = Instance.new("Model")
-arenaModel.Name = "SaIyDD_Arena"
-arenaModel.Parent = Workspace
+local escuelitaModel = Instance.new("Model")
+escuelitaModel.Name = "SaIyDD_Escuelita"
+escuelitaModel.Parent = Workspace
 
 -- ---------------------------------------------------------------------
--- Plantilla de Actividad 3D activa (Colores del arcoíris 🎨)
+-- Definiciones de los 4 salones / portales
 -- ---------------------------------------------------------------------
-local ACTIVITY_ID = (script:GetAttribute("ActivityId") or "act_002")
-local TEST_CHILD_ID = (script:GetAttribute("TestChildId") or "child_TEST_001")
+type PortalDef = {
+	name: string,
+	activityId: string,
+	title: string,
+	color: Color3,
+	position: Vector3,
+	lookAt: Vector3,
+}
 
-local QUESTIONS = {
+local PORTALS: {PortalDef} = {
 	{
-		prompt = "¿Dónde está el color ROJO? 🔴",
-		hint = "¡Camina hacia la plataforma de color rojo!",
-		correctPad = 1, -- Rojo
+		name = "Portal_Norte",
+		activityId = "act_colores",
+		title = "Salón Azul — Colores y Formas",
+		color = Color3.fromRGB(52, 152, 219),
+		position = Vector3.new(0, 0, 30),
+		lookAt = Vector3.new(0, 0, 0),
 	},
 	{
-		prompt = "¿Dónde está el color AZUL? 🔵",
-		hint = "¡Busca el color del cielo y del mar!",
-		correctPad = 3, -- Azul
+		name = "Portal_Este",
+		activityId = "act_numeros",
+		title = "Salón Verde — Números y Conteo",
+		color = Color3.fromRGB(46, 204, 113),
+		position = Vector3.new(30, 0, 0),
+		lookAt = Vector3.new(0, 0, 0),
 	},
 	{
-		prompt = "¿Dónde está el color VERDE? 🟢",
-		hint = "¡Es el color de las hojas y el bosque!",
-		correctPad = 2, -- Verde
+		name = "Portal_Sur",
+		activityId = "act_lenguaje",
+		title = "Salón Naranja — Lenguaje y Emociones",
+		color = Color3.fromRGB(230, 126, 34),
+		position = Vector3.new(0, 0, -30),
+		lookAt = Vector3.new(0, 0, 0),
 	},
 	{
-		prompt = "¿Dónde está el color AMARILLO? 🟡",
-		hint = "¡Brilla como el sol de la mañana!",
-		correctPad = 4, -- Amarillo
+		name = "Portal_Oeste",
+		activityId = "act_memoria",
+		title = "Salón Morado — Memoria y Secuencias",
+		color = Color3.fromRGB(155, 89, 182),
+		position = Vector3.new(-30, 0, 0),
+		lookAt = Vector3.new(0, 0, 0),
 	},
 }
 
-local PAD_DEFS = {
-	{ id = 1, name = "Pad_Rojo", label = "🔴 ROJO", color = Color3.fromRGB(240, 65, 65), pos = Vector3.new(-18, 0.5, -4) },
-	{ id = 2, name = "Pad_Verde", label = "🟢 VERDE", color = Color3.fromRGB(46, 204, 113), pos = Vector3.new(-6, 0.5, -4) },
-	{ id = 3, name = "Pad_Azul", label = "🔵 AZUL", color = Color3.fromRGB(52, 152, 219), pos = Vector3.new(6, 0.5, -4) },
-	{ id = 4, name = "Pad_Amarillo", label = "🟡 AMARILLO", color = Color3.fromRGB(245, 205, 30), pos = Vector3.new(18, 0.5, -4) },
+-- Debounce por jugador (~2s) para evitar spam en los portales
+local touchDebounceByPlayer: {[Player]: boolean} = {}
+
+-- RemoteEvent para notificar al cliente que entró a un portal
+local portalEnteredEvent = ReplicatedStorage:WaitForChild("Events"):WaitForChild("SAIyDDPortalEntered")
+
+-- RemoteEvent para que el cliente notifique al servidor que completó una actividad
+local activityCompletedEvent = ReplicatedStorage:WaitForChild("Events"):WaitForChild("SAIyDDActivityCompleted")
+
+-- Referencias a los indicadores de estrella por activityId del portal
+local starIndicatorsByPortalId: {string: {indicator: Part, light: PointLight}} = {}
+
+-- Mapeo inverso: activityId del cliente (act.id) → activityId del portal
+local clientActivityIdToPortal: {[string]: string} = {
+	act_002 = "act_colores",   -- Colores
+	act_001 = "act_lenguaje",  -- Lenguaje
+	act_003 = "act_memoria",   -- Memoria
+	act_004 = "act_numeros",   -- Números
 }
 
 -- ---------------------------------------------------------------------
--- 1. Suelo Principal y Límites de Seguridad
+-- 1. Suelo del Patio y Barda Perimetral
 -- ---------------------------------------------------------------------
 local floor = Instance.new("Part")
-floor.Name = "ArenaFloor"
+floor.Name = "PatioFloor"
 floor.Size = Vector3.new(80, 2, 80)
 floor.Position = Vector3.new(0, -1, 0)
 floor.Anchored = true
 floor.Material = Enum.Material.SmoothPlastic
-floor.Color = Color3.fromRGB(235, 245, 240) -- Verde pastel relajante
+floor.Color = Color3.fromRGB(235, 245, 240)
 floor.TopSurface = Enum.SurfaceType.Smooth
-floor.Parent = arenaModel
+floor.Parent = escuelitaModel
 
--- Vallas de contención perimetral (seguras para niños, evitan caídas)
-local function createPerimeterFence(size: Vector3, pos: Vector3)
-	local fence = Instance.new("Part")
-	fence.Name = "SafetyFence"
-	fence.Size = size
-	fence.Position = pos
-	fence.Anchored = true
-	fence.Material = Enum.Material.Glass
-	fence.Transparency = 0.5
-	fence.Color = Color3.fromRGB(180, 210, 230)
-	fence.Parent = arenaModel
-
-	-- Borde superior luminoso
-	local trim = Instance.new("Part")
-	trim.Name = "FenceTrim"
-	trim.Size = Vector3.new(size.X, 0.6, size.Z)
-	trim.Position = pos + Vector3.new(0, size.Y / 2 + 0.3, 0)
-	trim.Anchored = true
-	trim.Material = Enum.Material.Neon
-	trim.Color = Color3.fromRGB(120, 190, 240)
-	trim.Parent = arenaModel
+local function createWall(size: Vector3, pos: Vector3): Part
+	local wall = Instance.new("Part")
+	wall.Name = "PatioWall"
+	wall.Size = size
+	wall.Position = pos
+	wall.Anchored = true
+	wall.Material = Enum.Material.SmoothPlastic
+	wall.Color = Color3.fromRGB(200, 210, 220)
+	wall.Parent = escuelitaModel
+	return wall
 end
 
-createPerimeterFence(Vector3.new(80, 6, 1), Vector3.new(0, 2, 40))   -- Sur
-createPerimeterFence(Vector3.new(80, 6, 1), Vector3.new(0, 2, -40))  -- Norte
-createPerimeterFence(Vector3.new(1, 6, 80), Vector3.new(-40, 2, 0))  -- Oeste
-createPerimeterFence(Vector3.new(1, 6, 80), Vector3.new(40, 2, 0))   -- Este
+-- Muros bajos perimetrales (altura 6 studs)
+createWall(Vector3.new(80, 6, 1), Vector3.new(0, 2, 40))   -- Sur
+createWall(Vector3.new(80, 6, 1), Vector3.new(0, 2, -40))  -- Norte
+createWall(Vector3.new(1, 6, 80), Vector3.new(-40, 2, 0))  -- Oeste
+createWall(Vector3.new(1, 6, 80), Vector3.new(40, 2, 0))   -- Este
 
--- Spawn seguro frente al área de juego
+-- SpawnLocation en el centro del patio
 local spawnPoint = Instance.new("SpawnLocation")
 spawnPoint.Name = "SaIyDDSpawn"
 spawnPoint.Size = Vector3.new(8, 0.5, 8)
-spawnPoint.Position = Vector3.new(0, 0.25, 22)
+spawnPoint.Position = Vector3.new(0, 1, 0)
 spawnPoint.Anchored = true
 spawnPoint.Neutral = true
 spawnPoint.Duration = 0
 spawnPoint.Material = Enum.Material.SmoothPlastic
 spawnPoint.Color = Color3.fromRGB(160, 210, 255)
 spawnPoint.TopSurface = Enum.SurfaceType.Smooth
-spawnPoint.Parent = arenaModel
-
-local spawnDecal = spawnPoint:FindFirstChildOfClass("Decal")
-if spawnDecal then spawnDecal:Destroy() end
+spawnPoint.Parent = escuelitaModel
 
 local spawnGui = Instance.new("SurfaceGui")
 spawnGui.Face = Enum.NormalId.Top
@@ -130,284 +150,180 @@ spawnLabel.TextSize = 22
 spawnLabel.Parent = spawnGui
 
 -- ---------------------------------------------------------------------
--- 2. Cartel Gigante de Preguntas 3D (Billboard en Workspace)
+-- 2. Función auxiliar: crear un portal completo
 -- ---------------------------------------------------------------------
-local boardBacking = Instance.new("Part")
-boardBacking.Name = "QuestionBoard"
-boardBacking.Size = Vector3.new(38, 16, 2)
-boardBacking.Position = Vector3.new(0, 14, -24)
-boardBacking.Anchored = true
-boardBacking.Material = Enum.Material.Metal
-boardBacking.Color = Color3.fromRGB(32, 38, 54)
-boardBacking.Parent = arenaModel
+local function createPortal(def: PortalDef): Model
+	local portalModel = Instance.new("Model")
+	portalModel.Name = def.name
+	portalModel:SetAttribute("ActivityId", def.activityId)
+	portalModel.Parent = escuelitaModel
 
--- Luces de borde en el cartel
-local boardLight = Instance.new("PointLight")
-boardLight.Color = Color3.fromRGB(150, 200, 255)
-boardLight.Range = 25
-boardLight.Brightness = 1.5
-boardLight.Parent = boardBacking
+	local depth = 1     -- grosor del marco
+	local halfW = 2     -- medio ancho del marco
+	local halfH = 6     -- altura media del marco (pilares miden halfH*2)
 
-local boardGui = Instance.new("SurfaceGui")
-boardGui.Name = "BoardGui"
-boardGui.Face = Enum.NormalId.Back
-boardGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-boardGui.PixelsPerStud = 30
-boardGui.Parent = boardBacking
+	-- Pilar izquierdo
+	local pillarL = Instance.new("Part")
+	pillarL.Name = "Pillar_Left"
+	pillarL.Size = Vector3.new(depth, halfH * 2, depth)
+	pillarL.Position = def.position + Vector3.new(-halfW, halfH, 0)
+	pillarL.Anchored = true
+	pillarL.Material = Enum.Material.Neon
+	pillarL.Color = def.color
+	pillarL.Parent = portalModel
 
-local boardContainer = Instance.new("Frame")
-boardContainer.Size = UDim2.new(1, 0, 1, 0)
-boardContainer.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
-boardContainer.BorderSizePixel = 0
-boardContainer.Parent = boardGui
+	-- Pilar derecho
+	local pillarR = Instance.new("Part")
+	pillarR.Name = "Pillar_Right"
+	pillarR.Size = Vector3.new(depth, halfH * 2, depth)
+	pillarR.Position = def.position + Vector3.new(halfW, halfH, 0)
+	pillarR.Anchored = true
+	pillarR.Material = Enum.Material.Neon
+	pillarR.Color = def.color
+	pillarR.Parent = portalModel
 
-local boardHeader = Instance.new("TextLabel")
-boardHeader.Size = UDim2.new(1, 0, 0, 70)
-boardHeader.BackgroundColor3 = Color3.fromRGB(40, 50, 75)
-boardHeader.BorderSizePixel = 0
-boardHeader.Text = "⭐ SaIyDD — ACTIVIDAD INTERACTIVA 3D ⭐"
-boardHeader.TextColor3 = Color3.fromRGB(255, 235, 120)
-boardHeader.Font = Enum.Font.GothamBold
-boardHeader.TextSize = 34
-boardHeader.Parent = boardContainer
+	-- Dintel superior
+	local lintel = Instance.new("Part")
+	lintel.Name = "Lintel"
+	lintel.Size = Vector3.new(halfW * 2 + depth * 2, depth, depth)
+	lintel.Position = def.position + Vector3.new(0, halfH * 2 + depth / 2, 0)
+	lintel.Anchored = true
+	lintel.Material = Enum.Material.Neon
+	lintel.Color = def.color
+	lintel.Parent = portalModel
 
-local boardMascot = Instance.new("TextLabel")
-boardMascot.Name = "BoardMascot"
-boardMascot.Size = UDim2.new(1, -40, 0, 50)
-boardMascot.Position = UDim2.new(0, 20, 0, 85)
-boardMascot.BackgroundTransparency = 1
-boardMascot.Text = "🤖 Niko: ¡Usa tu avatar para pisar la plataforma correcta!"
-boardMascot.TextColor3 = Color3.fromRGB(180, 220, 255)
-boardMascot.Font = Enum.Font.GothamMedium
-boardMascot.TextSize = 26
-boardMascot.TextXAlignment = Enum.TextXAlignment.Center
-boardMascot.Parent = boardContainer
+	-- Tapete táctil en el piso (frente al portal, mirando al centro)
+	local touchDir = (def.lookAt - def.position).Unit
+	local touchPos = def.position + touchDir * 5 + Vector3.new(0, 0.25, 0)
+	local touchPad = Instance.new("Part")
+	touchPad.Name = "TouchPad"
+	touchPad.Size = Vector3.new(6, 0.5, 6)
+	touchPad.Position = touchPos
+	touchPad.Anchored = true
+	touchPad.CanCollide = false
+	touchPad.Transparency = 0.3
+	touchPad.Color = def.color
+	touchPad.Material = Enum.Material.Neon
+	touchPad:SetAttribute("ActivityId", def.activityId)
+	touchPad.Parent = portalModel
 
-local boardPrompt = Instance.new("TextLabel")
-boardPrompt.Name = "BoardPrompt"
-boardPrompt.Size = UDim2.new(1, -60, 0, 140)
-boardPrompt.Position = UDim2.new(0, 30, 0, 145)
-boardPrompt.BackgroundColor3 = Color3.fromRGB(42, 52, 78)
-boardPrompt.BorderSizePixel = 0
-boardPrompt.Text = "Cargando..."
-boardPrompt.TextColor3 = Color3.fromRGB(255, 255, 255)
-boardPrompt.Font = Enum.Font.GothamBold
-boardPrompt.TextSize = 42
-boardPrompt.TextWrapped = true
-boardPrompt.Parent = boardContainer
+	-- Luz sobre el tapete
+	local padLight = Instance.new("PointLight")
+	padLight.Color = def.color
+	padLight.Range = 10
+	padLight.Brightness = 2
+	padLight.Parent = touchPad
 
-local promptCorner = Instance.new("UICorner")
-promptCorner.CornerRadius = UDim.new(0, 18)
-promptCorner.Parent = boardPrompt
+	-- Letrero flotante (BillboardGui para que siempre sea legible)
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "PortalSign"
+	billboard.Size = UDim2.new(0, 220, 0, 64)
+	billboard.StudsOffset = Vector3.new(0, halfH * 2 + 3, 0)
+	billboard.AlwaysOnTop = true
+	billboard.Parent = portalModel
 
-local boardFeedback = Instance.new("TextLabel")
-boardFeedback.Name = "BoardFeedback"
-boardFeedback.Size = UDim2.new(1, -60, 0, 65)
-boardFeedback.Position = UDim2.new(0, 30, 0, 300)
-boardFeedback.BackgroundColor3 = Color3.fromRGB(35, 42, 60)
-boardFeedback.BorderSizePixel = 0
-boardFeedback.Text = "Camina hacia la plataforma de color y písala con tu avatar 👇"
-boardFeedback.TextColor3 = Color3.fromRGB(220, 240, 255)
-boardFeedback.Font = Enum.Font.GothamBold
-boardFeedback.TextSize = 28
-boardFeedback.Parent = boardContainer
+	local signLabel = Instance.new("TextLabel")
+	signLabel.Size = UDim2.new(1, 0, 1, 0)
+	signLabel.BackgroundTransparency = 0.15
+	signLabel.BackgroundColor3 = Color3.fromRGB(30, 35, 50)
+	signLabel.Text = def.title
+	signLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	signLabel.Font = Enum.Font.GothamBold
+	signLabel.TextSize = 24
+	signLabel.TextScaled = true
+	signLabel.Parent = billboard
 
-local fbCorner = Instance.new("UICorner")
-fbCorner.CornerRadius = UDim.new(0, 14)
-fbCorner.Parent = boardFeedback
+	local signCorner = Instance.new("UICorner")
+	signCorner.CornerRadius = UDim.new(0, 12)
+	signCorner.Parent = signLabel
 
-local boardProgress = Instance.new("TextLabel")
-boardProgress.Name = "BoardProgress"
-boardProgress.Size = UDim2.new(1, 0, 0, 40)
-boardProgress.Position = UDim2.new(0, 0, 1, -55)
-boardProgress.BackgroundTransparency = 1
-boardProgress.Text = "Desafío 1 de 4  •  Puntaje: 0 pts"
-boardProgress.TextColor3 = Color3.fromRGB(150, 180, 220)
-boardProgress.Font = Enum.Font.Gotham
-boardProgress.TextSize = 22
-boardProgress.Parent = boardContainer
+	-- Indicador de estrella (oculto/gris al inicio, listo para Fase 3)
+	local starIndicator = Instance.new("Part")
+	starIndicator.Name = "StarIndicator"
+	starIndicator.Size = Vector3.new(2, 2, 2)
+	starIndicator.Position = def.position + Vector3.new(0, halfH * 2 + 4, 0)
+	starIndicator.Anchored = true
+	starIndicator.CanCollide = false
+	starIndicator.Transparency = 0.8
+	starIndicator.Color = Color3.fromRGB(120, 120, 120)
+	starIndicator.Material = Enum.Material.Neon
+	starIndicator.Parent = portalModel
 
--- ---------------------------------------------------------------------
--- 3. Cuatro Plataformas 3D Interactivas que Detectan al Avatar
--- ---------------------------------------------------------------------
-local currentQuestionIndex = 1
-local currentScore = 0
-local activityStartTime = os.clock()
-local questionStartTime = os.clock()
-local interactions = {}
-local isLocked = false
+	local starLight = Instance.new("PointLight")
+	starLight.Color = Color3.fromRGB(255, 215, 0)
+	starLight.Range = 6
+	starLight.Brightness = 0
+	starLight.Parent = starIndicator
 
-local padInstances: {[number]: Part} = {}
+	-- Guardar referencia para encender la estrella en Fase 3
+	starIndicatorsByPortalId[def.activityId] = {
+		indicator = starIndicator,
+		light = starLight,
+	}
 
-local function updateBoard()
-	local q = QUESTIONS[currentQuestionIndex]
-	boardPrompt.Text = q.prompt
-	boardMascot.Text = "🤖 Niko: " .. q.hint
-	boardFeedback.Text = "Pisa con tu avatar la plataforma correcta 👇"
-	boardFeedback.BackgroundColor3 = Color3.fromRGB(35, 42, 60)
-	boardProgress.Text = string.format("Desafío %d de %d  •  Puntaje: %d pts", currentQuestionIndex, #QUESTIONS, currentScore)
-end
-
--- Función para celebrar y registrar sesión en el Backend
-local function completeActivity()
-	isLocked = true
-	local duration = math.max(1, math.floor(os.clock() - activityStartTime))
-	boardPrompt.Text = "🎉 ¡FELICIDADES! ¡ACTIVIDAD COMPLETADA! 🎉"
-	boardPrompt.TextColor3 = Color3.fromRGB(255, 230, 100)
-	boardMascot.Text = "🤖 Niko: ¡Increíble! ¡Lograste responder todos los desafíos con tu avatar!"
-	boardFeedback.Text = "📡 Guardando sesión en el backend SaIyDD (FastAPI)..."
-	boardFeedback.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
-
-	task.spawn(function()
-		print(string.format("[SaIyDD][3D] Guardando sesión desde el mundo 3D: niño=%s, pts=%d, t=%ds", TEST_CHILD_ID, currentScore, duration))
-		local recordFunc = script.Parent:FindFirstChild("RecordSessionInternal") :: BindableFunction?
-		if recordFunc then
-			local reply = recordFunc:Invoke({
-				childId = TEST_CHILD_ID,
-				activityId = ACTIVITY_ID,
-				score = currentScore,
-				durationSeconds = duration,
-				interactions = interactions,
-			})
-			if reply and reply.ok then
-				local sid = (reply.data and reply.data.id) or "ok"
-				boardFeedback.Text = string.format("✅ ¡Guardado en la base de datos! (ID: %s)", tostring(sid))
-			else
-				local err = (reply and reply.error and reply.error.message) or "error"
-				boardFeedback.Text = string.format("⚠️ Error al registrar sesión: %s", err)
-			end
-		else
-			warn("[SaIyDD][3D] No se encontró RecordSessionInternal en ServerScriptService.")
-		end
-
-		task.wait(6)
-		-- Reiniciar ciclo para seguir jugando
-		currentQuestionIndex = 1
-		currentScore = 0
-		interactions = {}
-		activityStartTime = os.clock()
-		isLocked = false
-		updateBoard()
-	end)
-end
-
--- Crear cada plataforma interactiva
-for _, pdef in ipairs(PAD_DEFS) do
-	local pad = Instance.new("Part")
-	pad.Name = pdef.name
-	pad.Size = Vector3.new(10, 1, 10)
-	pad.Position = pdef.pos
-	pad.Anchored = true
-	pad.Material = Enum.Material.Neon
-	pad.Transparency = 0.2
-	pad.Color = pdef.color
-	pad.TopSurface = Enum.SurfaceType.Smooth
-	pad.Parent = arenaModel
-	padInstances[pdef.id] = pad
-
-	-- Luz propia que ilumina el área de la plataforma
-	local light = Instance.new("PointLight")
-	light.Color = pdef.color
-	light.Range = 16
-	light.Brightness = 2
-	light.Parent = pad
-
-	-- Partículas de estrellas (se disparan al pisar)
-	local emitter = Instance.new("ParticleEmitter")
-	emitter.Name = "StarsEmitter"
-	emitter.Rate = 0
-	emitter.Lifetime = NumberRange.new(0.6, 1.2)
-	emitter.Speed = NumberRange.new(8, 16)
-	emitter.SpreadAngle = Vector2.new(45, 45)
-	emitter.Color = ColorSequence.new(Color3.fromRGB(255, 240, 100))
-	emitter.LightEmission = 1
-	emitter.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.8),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	emitter.Parent = pad
-
-	-- Sonido nativo de paso
-	local sound = Instance.new("Sound")
-	sound.SoundId = "rbxasset://sounds/button.wav"
-	sound.Volume = 0.5
-	sound.Parent = pad
-
-	-- Texto 3D superior sobre la plataforma
-	local padGui = Instance.new("SurfaceGui")
-	padGui.Face = Enum.NormalId.Top
-	padGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	padGui.PixelsPerStud = 25
-	padGui.Parent = pad
-
-	local padLabel = Instance.new("TextLabel")
-	padLabel.Size = UDim2.new(1, 0, 1, 0)
-	padLabel.BackgroundTransparency = 1
-	padLabel.Text = pdef.label
-	padLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	padLabel.Font = Enum.Font.GothamBold
-	padLabel.TextSize = 42
-	padLabel.Parent = padGui
-
-	-- Detector de toque del avatar (Touched)
-	local touchDebounce = false
-	pad.Touched:Connect(function(hit)
-		if isLocked or touchDebounce then return end
+	-- Evento de toque del tapete con debounce por jugador
+	touchPad.Touched:Connect(function(hit: BasePart)
 		local char = hit.Parent
 		local humanoid = char and char:FindFirstChildOfClass("Humanoid")
 		local plr = char and Players:GetPlayerFromCharacter(char)
 		if not humanoid or not plr or humanoid.Health <= 0 then return end
 
-		touchDebounce = true
-		task.delay(0.9, function() touchDebounce = false end)
+		if touchDebounceByPlayer[plr] then return end
+		touchDebounceByPlayer[plr] = true
 
-		-- Efecto físico: la plataforma se hunde un poquito y rebota
-		sound.PlaybackSpeed = 1.0 + (pdef.id * 0.1)
-		pcall(function() sound:Play() end)
-		emitter:Emit(25)
+		print(string.format("[SaIyDD][3D] Jugador %s entró al portal %s", plr.Name, def.activityId))
+		portalEnteredEvent:FireClient(plr, def.activityId)
 
-		local originalPos = pdef.pos
-		TweenService:Create(pad, TweenInfo.new(0.12), { Position = originalPos - Vector3.new(0, 0.4, 0) }):Play()
-		task.delay(0.2, function()
-			TweenService:Create(pad, TweenInfo.new(0.2, Enum.EasingStyle.Back), { Position = originalPos }):Play()
+		-- Efecto visual breve en el tapete
+		local origTransparency = touchPad.Transparency
+		touchPad.Transparency = 0
+		task.delay(0.3, function()
+			touchPad.Transparency = origTransparency
 		end)
 
-		-- Evaluar respuesta pedagógica
-		local q = QUESTIONS[currentQuestionIndex]
-		local isCorrect = (pdef.id == q.correctPad)
-		local elapsedMs = math.floor((os.clock() - questionStartTime) * 1000)
+		-- Brillo momentáneo
+		padLight.Brightness = 5
+		task.delay(0.5, function()
+			padLight.Brightness = 2
+		end)
 
-		table.insert(interactions, {
-			promptIndex = currentQuestionIndex - 1,
-			selectedIndex = pdef.id - 1,
-			correct = isCorrect,
-			responseTimeMs = elapsedMs,
-		})
-
-		if isCorrect then
-			currentScore += 25
-			boardFeedback.Text = string.format("🎉 ¡EXCELENTE! ¡Pisaste la plataforma correcta: %s! (+25 pts)", pdef.label)
-			boardFeedback.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
-			boardMascot.Text = "🤖 Niko: ¡Qué bien lo hiciste! ¡Avanzamos al siguiente color!"
-
-			task.wait(1.4)
-			if currentQuestionIndex < #QUESTIONS then
-				currentQuestionIndex += 1
-				questionStartTime = os.clock()
-				updateBoard()
-			else
-				completeActivity()
-			end
-		else
-			boardFeedback.Text = string.format("¡Casi! Pisaste %s, pero buscamos otro color. ¡Inténtalo de nuevo! 💪", pdef.label)
-			boardFeedback.BackgroundColor3 = Color3.fromRGB(230, 126, 34)
-			boardMascot.Text = "🤖 Niko: ¡No pasa nada! Camina hacia otra plataforma."
-		end
+		task.delay(2, function()
+			touchDebounceByPlayer[plr] = false
+		end)
 	end)
+
+	return portalModel
 end
 
--- Inicializar Cartel 3D
-updateBoard()
+-- ---------------------------------------------------------------------
+-- 3. Construir los 4 portales
+-- ---------------------------------------------------------------------
+for _, def in ipairs(PORTALS) do
+	createPortal(def)
+end
 
-print("[SaIyDD][3D] ¡Arena 3D construida exitosamente en Workspace con 4 plataformas táctiles!")
-print("[SaIyDD][3D] El avatar del jugador puede caminar y pisar las plataformas interactivas.")
+-- Escuchar cuando el cliente completa una actividad desde un portal (Fase 3)
+activityCompletedEvent.OnServerEvent:Connect(function(plr: Player, actId: string, finalScore: number)
+	local portalActivityId = clientActivityIdToPortal[actId]
+	if not portalActivityId then
+		-- También aceptar el activityId del portal directamente
+		portalActivityId = actId
+	end
+
+	local starData = starIndicatorsByPortalId[portalActivityId]
+	if not starData then
+		warn(string.format("[SaIyDD][3D] No se encontró estrella para actividad %s (portal: %s)", actId, tostring(portalActivityId)))
+		return
+	end
+
+	-- Encender estrella en dorado
+	starData.indicator.Color = Color3.fromRGB(255, 215, 0)
+	starData.indicator.Transparency = 0
+	starData.light.Brightness = 3
+
+	print(string.format("[SaIyDD][3D] ⭐ Estrella desbloqueada en portal %s para %s (pts=%d)", portalActivityId, plr.Name, finalScore))
+end)
+
+print("[SaIyDD][3D] ¡Patio de la Escuelita construido exitosamente!")
+print(string.format("[SaIyDD][3D] %d portales activos en los puntos cardinales.", #PORTALS))
+print("[SaIyDD][3D] Fase 3 completa: estrellas y recompensas activas.")
